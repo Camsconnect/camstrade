@@ -79,7 +79,7 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
 
       newWs.onmessage = (event) => {
         const response = JSON.parse(event.data);
-        const { req_id, msg_type, error, subscription } = response;
+        const { req_id, error, subscription } = response;
 
         if (subscription) {
           const callback = subscriptions.current.get(subscription.id);
@@ -92,7 +92,7 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
           if (error) {
             request.reject(error);
           } else {
-            request.resolve(response[msg_type]);
+            request.resolve(response);
           }
           pendingRequests.current.delete(req_id);
         }
@@ -142,15 +142,15 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
     try {
       const response: any = await sendMessage({ active_symbols: "brief" });
 
-      if (!Array.isArray(response)) {
+      if (!response.active_symbols || !Array.isArray(response.active_symbols)) {
         throw {
           code: "BadMapping",
-          message: "Expected top-level active_symbols array",
+          message: "Expected active_symbols array in response",
           raw: response,
         };
       }
 
-      const symbolsData: Symbol[] = response
+      const symbolsData: Symbol[] = response.active_symbols
         .map((s: any) => ({
             symbol: s.symbol,
             display_name: s.display_name,

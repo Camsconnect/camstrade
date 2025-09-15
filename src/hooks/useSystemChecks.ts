@@ -107,8 +107,8 @@ export const useSystemChecks = () => {
           timeoutPromise
         ]);
         
-        if (Array.isArray(response)) {
-          updateCheck('websocket', { status: 'pass', result: `Connected (${response.length} symbols)` });
+        if (response.active_symbols && Array.isArray(response.active_symbols)) {
+          updateCheck('websocket', { status: 'pass', result: `Connected (${response.active_symbols.length} symbols)` });
         } else {
           throw new Error('Invalid response format for active_symbols.');
         }
@@ -123,7 +123,7 @@ export const useSystemChecks = () => {
     'symbols': async () => {
         try {
             const response = await api.sendMessage({ active_symbols: "brief" });
-            const synthetics = response.filter((s: any) => s.market === 'synthetic_index');
+            const synthetics = response.active_symbols.filter((s: any) => s.market === 'synthetic_index');
             const hasDefault = synthetics.some((s: any) => s.symbol === DEFAULT_SYMBOL);
             if (synthetics.length > 0 && hasDefault) {
                 updateCheck('symbols', { status: 'pass', result: `${synthetics.length} synthetic symbols found, including ${DEFAULT_SYMBOL}.` });
@@ -178,7 +178,7 @@ export const useSystemChecks = () => {
                 stopStream();
             }, 90000);
 
-            subscriptions.current.set(subId, (res: any) => {
+            api.subscriptions.set(subId, (res: any) => {
                 clearTimeout(timeout);
                 log(`Stream tick received: ${res.ohlc.symbol} @ ${new Date(res.ohlc.open_time * 1000).toLocaleTimeString()}`);
                 updateCheck('live-stream', { status: 'pass', result: 'Live stream update received successfully.' });
