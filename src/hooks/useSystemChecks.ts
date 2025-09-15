@@ -166,7 +166,7 @@ export const useSystemChecks = () => {
         
         const gran = tfToGran[DEFAULT_TF];
         try {
-            const response = await api.sendMessage({ ticks_history: DEFAULT_SYMBOL, style: "candles", granularity: gran, subscribe: 1 });
+            const response = await api.sendMessage({ ticks_history: DEFAULT_SYMBOL, style: "candles", granularity: gran, subscribe: 1, end: "latest" });
             const subId = response.subscription.id;
             setStreamSubId(subId);
             setIsStreaming(true);
