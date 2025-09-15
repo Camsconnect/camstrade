@@ -193,19 +193,39 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
     });
     const subId = response.subscription.id;
     subscriptions.current.set(subId, (res: any) => {
-      const candle = res.ohlc;
-      const formatted = {
-        time: candle.open_time * 1000, open: +candle.open, high: +candle.high, low: +candle.low, close: +candle.close
-      };
-      setCandles(prev => {
-        const last = prev[prev.length - 1];
-        if (last && last.time === formatted.time) {
-          const newCandles = [...prev];
-          newCandles[prev.length - 1] = formatted;
-          return newCandles;
-        }
-        return [...prev, formatted];
-      });
+      let candleData: Candle | null = null;
+
+      if (res.ohlc) {
+        const candle = res.ohlc;
+        candleData = {
+          time: candle.open_time * 1000,
+          open: +candle.open,
+          high: +candle.high,
+          low: +candle.low,
+          close: +candle.close
+        };
+      } else if (res.candles && Array.isArray(res.candles) && res.candles.length > 0) {
+        const c = res.candles[res.candles.length - 1];
+        candleData = {
+          time: c.epoch * 1000,
+          open: +c.open,
+          high: +c.high,
+          low: +c.low,
+          close: +c.close
+        };
+      }
+
+      if (candleData) {
+        setCandles(prev => {
+          const last = prev[prev.length - 1];
+          if (last && last.time === candleData.time) {
+            const newCandles = [...prev];
+            newCandles[prev.length - 1] = candleData;
+            return newCandles;
+          }
+          return [...prev, candleData];
+        });
+      }
     });
     return subId;
   }, [sendMessage]);

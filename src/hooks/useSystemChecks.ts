@@ -188,7 +188,7 @@ export const useSystemChecks = () => {
 
             api.subscriptions.set(subId, (res: any) => {
                 clearTimeout(timeout);
-                log(`Stream tick received: ${res.ohlc.symbol} @ ${new Date(res.ohlc.open_time * 1000).toLocaleTimeString()}`);
+                log(`Stream tick received: ${res.ohlc?.symbol || res.candles?.[0]?.symbol} @ ${new Date().toLocaleTimeString()}`);
                 updateCheck('live-stream', { status: 'pass', result: 'Live stream update received successfully.' });
             });
 
