@@ -141,19 +141,37 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
     }
     try {
       const response: any = await sendMessage({ active_symbols: "brief" });
-      const symbolsData = response
+
+      if (!Array.isArray(response)) {
+        throw {
+          code: "BadMapping",
+          message: "Expected top-level active_symbols array",
+          raw: response,
+        };
+      }
+
+      const symbolsData: Symbol[] = response
         .map((s: any) => ({
-            symbol: s.symbol, display_name: s.display_name, pip: s.pip,
-            market: s.market, submarket: s.submarket,
+            symbol: s.symbol,
+            display_name: s.display_name,
+            pip: s.pip ?? 2,
+            market: s.market,
+            submarket: s.submarket,
         }))
         .filter((s: any) => s.market === 'synthetic_index')
         .sort((a: any, b: any) => a.display_name.localeCompare(b.display_name))
-        .map(({ symbol, display_name, pip }: Symbol) => ({ symbol, display_name, pip }));
+        .map((s: any): Symbol => ({
+            symbol: s.symbol,
+            display_name: s.display_name,
+            pip: s.pip,
+        }));
+      
       setSymbols(symbolsData);
       setSymbolsCache({ data: symbolsData, timestamp: now });
       return symbolsData;
     } catch (e: any) {
-      showError(e.message || "Could not fetch symbols.");
+      const errorMessage = e.code && e.message ? `${e.code}: ${e.message}` : (e.message || "Could not fetch symbols.");
+      showError(errorMessage);
       throw e;
     }
   }, [sendMessage, symbolsCache]);
