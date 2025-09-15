@@ -10,6 +10,7 @@ import PositionsPage from "./pages/Positions";
 import HistoryPage from "./pages/History";
 import ReplayPage from "./pages/Replay";
 import SettingsPage from "./pages/Settings";
+import SystemCheckPage from "./pages/SystemCheck";
 import NotFound from "./pages/NotFound";
 import { DerivAPIProvider } from "./contexts/DerivAPIProvider";
 
@@ -30,6 +31,7 @@ const App = () => (
               <Route path="/history" element={<HistoryPage />} />
               <Route path="/replay" element={<ReplayPage />} />
               <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/system-check" element={<SystemCheckPage />} />
             </Route>
             <Route path="*" element={<NotFound />} />
           </Routes>

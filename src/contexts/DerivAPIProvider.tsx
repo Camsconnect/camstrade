@@ -25,6 +25,9 @@ interface DerivAPIContextType {
   setSelectedTF: (tf: string) => void;
   testConnection: () => void;
   isLoading: boolean;
+  // Exposing for system checks
+  sendMessage: (data: any) => Promise<any>;
+  subscriptions: Map<string, (res: any) => void>;
 }
 
 const DerivAPIContext = createContext<DerivAPIContextType | undefined>(undefined);
@@ -249,7 +252,9 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
       selectedTF,
       setSelectedTF,
       testConnection,
-      isLoading
+      isLoading,
+      sendMessage,
+      subscriptions,
     }}>
       {children}
     </DerivAPIContext.Provider>

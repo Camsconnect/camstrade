@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { LineChart, CandlestickChart, List, History, PlaySquare, Settings } from 'lucide-react';
+import { LineChart, CandlestickChart, List, History, PlaySquare, Settings, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const navItems = [
@@ -9,6 +9,7 @@ const navItems = [
   { href: '/history', label: 'History', icon: History },
   { href: '/replay', label: 'Replay', icon: PlaySquare },
   { href: '/settings', label: 'Settings', icon: Settings },
+  { href: '/system-check', label: 'Check', icon: ShieldCheck },
 ];
 
 const BottomNav = () => {
