@@ -114,17 +114,26 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
     const now = Date.now();
     if (symbolsCache && (now - symbolsCache.timestamp < 10 * 60 * 1000)) {
       setSymbols(symbolsCache.data);
-      return;
+      return symbolsCache.data;
     }
 
     try {
       const response: any = await sendMessage({ active_symbols: "brief" });
-      const filteredSymbols = response.active_symbols
+      const symbols = response.active_symbols
+        .map((s: any) => ({
+            symbol: s.symbol,
+            display_name: s.display_name,
+            pip: s.pip,
+            market: s.market,
+            submarket: s.submarket,
+        }))
         .filter((s: any) => s.market === 'synthetic_index')
+        .sort((a: any, b: any) => a.display_name.localeCompare(b.display_name))
         .map(({ symbol, display_name, pip }: Symbol) => ({ symbol, display_name, pip }));
-      setSymbols(filteredSymbols);
-      setSymbolsCache({ data: filteredSymbols, timestamp: now });
-      return filteredSymbols;
+
+      setSymbols(symbols);
+      setSymbolsCache({ data: symbols, timestamp: now });
+      return symbols;
     } catch (e) {
       console.error("Failed to list symbols:", e);
       showError("Could not fetch symbols.");
