@@ -98,7 +98,6 @@ export const useSystemChecks = () => {
     },
     'websocket': async () => {
       try {
-        // @ts-ignore
         const response = await api.sendMessage({ ping: 1 });
         if (response.pong) {
           updateCheck('websocket', { status: 'pass', result: 'WebSocket connection is active.' });
@@ -106,15 +105,17 @@ export const useSystemChecks = () => {
           throw new Error('Invalid ping response.');
         }
       } catch (e: any) {
-        log(`WebSocket check failed: ${e.message}`);
-        updateCheck('websocket', { status: 'fail', result: 'Failed to get a response from WebSocket.' });
+        const errorMessage = e.code && e.message
+          ? `${e.code}: ${e.message}`
+          : e.message || 'An unknown error occurred.';
+        log(`WebSocket check failed: ${errorMessage}`);
+        updateCheck('websocket', { status: 'fail', result: `Failed to connect: ${errorMessage}` });
       }
     },
     'symbols': async () => {
         try {
-            // @ts-ignore
             const response = await api.sendMessage({ active_symbols: "brief" });
-            const synthetics = response.active_symbols.filter((s: any) => s.market === 'synthetic_index');
+            const synthetics = response.filter((s: any) => s.market === 'synthetic_index');
             const hasDefault = synthetics.some((s: any) => s.symbol === DEFAULT_SYMBOL);
             if (synthetics.length > 0 && hasDefault) {
                 updateCheck('symbols', { status: 'pass', result: `${synthetics.length} synthetic symbols found, including ${DEFAULT_SYMBOL}.` });
@@ -139,7 +140,6 @@ export const useSystemChecks = () => {
         const to = unixNow();
         const from = to - 500 * gran;
         try {
-            // @ts-ignore
             const response = await api.sendMessage({ ticks_history: DEFAULT_SYMBOL, start: from, end: to, style: "candles", granularity: gran });
             const candles = response.candles;
             const lastCandleTime = candles[candles.length - 1]?.epoch;
@@ -158,7 +158,6 @@ export const useSystemChecks = () => {
         
         const gran = tfToGran[DEFAULT_TF];
         try {
-            // @ts-ignore
             const response = await api.sendMessage({ ticks_history: DEFAULT_SYMBOL, style: "candles", granularity: gran, subscribe: 1 });
             const subId = response.subscription.id;
             setStreamSubId(subId);
@@ -171,12 +170,10 @@ export const useSystemChecks = () => {
                 stopStream();
             }, 90000);
 
-            // @ts-ignore
-            api.subscriptions.set(subId, (res: any) => {
+            subscriptions.current.set(subId, (res: any) => {
                 clearTimeout(timeout);
                 log(`Stream tick received: ${res.ohlc.symbol} @ ${new Date(res.ohlc.open_time * 1000).toLocaleTimeString()}`);
                 updateCheck('live-stream', { status: 'pass', result: 'Live stream update received successfully.' });
-                // Don't stop the stream automatically, let the user do it.
             });
 
         } catch (e: any) {
@@ -187,7 +184,6 @@ export const useSystemChecks = () => {
     'error-surfacing': async () => {
         log('Simulating an API error...');
         try {
-            // @ts-ignore
             await api.sendMessage({ ticks_history: 'INVALID_SYMBOL' });
             updateCheck('error-surfacing', { status: 'fail', result: 'Simulated error was not caught.' });
         } catch (e: any) {

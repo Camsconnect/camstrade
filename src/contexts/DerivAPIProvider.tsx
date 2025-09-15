@@ -16,6 +16,7 @@ type Candle = { time: number; open: number; high: number; low: number; close: nu
 
 interface DerivAPIContextType {
   connectionStatus: ConnectionStatusType;
+  wsLastError: string | null;
   symbols: Symbol[];
   candles: Candle[];
   selectedSymbol: string;
@@ -32,6 +33,7 @@ const DerivAPIContext = createContext<DerivAPIContextType | undefined>(undefined
 
 export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatusType>('offline');
+  const [wsLastError, setWsLastError] = useState<string | null>(null);
   const [symbols, setSymbols] = useState<Symbol[]>([]);
   const [candles, setCandles] = useState<Candle[]>([]);
   const [selectedSymbol, setSelectedSymbolState] = useState('R_25');
@@ -56,17 +58,21 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
 
     connectionPromiseRef.current = new Promise((resolve, reject) => {
       setConnectionStatus('reconnecting');
+      setWsLastError(null);
       const newWs = new WebSocket(WS_URL);
 
       const timeout = setTimeout(() => {
         newWs.close();
-        reject(new Error("Connection timed out."));
+        const errorMsg = "Connection timed out.";
+        setWsLastError(errorMsg);
+        reject(new Error(errorMsg));
       }, 5000);
 
       newWs.onopen = () => {
         clearTimeout(timeout);
         wsRef.current = newWs;
         setConnectionStatus('live');
+        setWsLastError(null);
         connectionPromiseRef.current = null;
         resolve();
       };
@@ -92,19 +98,22 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
         }
       };
 
-      newWs.onclose = () => {
+      newWs.onclose = (event) => {
         clearTimeout(timeout);
         wsRef.current = null;
         setConnectionStatus('offline');
+        if (event.code !== 1000 && event.reason) {
+            const errorMsg = `Connection closed: ${event.code} - ${event.reason || 'No reason given'}`;
+            setWsLastError(errorMsg);
+        }
         connectionPromiseRef.current = null;
       };
 
-      newWs.onerror = (event) => {
+      newWs.onerror = () => {
         clearTimeout(timeout);
-        console.error("WebSocket Error:", event);
-        const err = new Error("WebSocket connection error.");
-        showError(err.message);
-        reject(err);
+        const errorMsg = "WebSocket connection error. Check browser console for details.";
+        setWsLastError(errorMsg);
+        reject(new Error(errorMsg));
       };
     });
 
@@ -132,7 +141,7 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
     }
     try {
       const response: any = await sendMessage({ active_symbols: "brief" });
-      const symbolsData = response.active_symbols
+      const symbolsData = response
         .map((s: any) => ({
             symbol: s.symbol, display_name: s.display_name, pip: s.pip,
             market: s.market, submarket: s.submarket,
@@ -245,7 +254,7 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   return (
     <DerivAPIContext.Provider value={{
-      connectionStatus, symbols, candles, selectedSymbol, setSelectedSymbol,
+      connectionStatus, wsLastError, symbols, candles, selectedSymbol, setSelectedSymbol,
       selectedTF, setSelectedTF, testConnection, isLoading, sendMessage,
       subscriptions: subscriptions.current,
     }}>
