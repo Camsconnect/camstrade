@@ -189,7 +189,7 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   const subscribeCandles = useCallback(async (symbol: string, granularity: number) => {
     const response: any = await sendMessage({
-      ticks_history: symbol, style: "candles", granularity, subscribe: 1, end: "latest"
+      ticks_history: symbol, style: "candles", granularity, subscribe: 1
     });
     const subId = response.subscription.id;
     subscriptions.current.set(subId, (res: any) => {

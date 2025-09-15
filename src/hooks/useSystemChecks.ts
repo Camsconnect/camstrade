@@ -53,8 +53,6 @@ export const useSystemChecks = () => {
   const stopStream = useCallback(async () => {
     if (streamSubId) {
       try {
-        // This is a simplified version of the unsubscribe logic from the provider
-        // @ts-ignore
         await api.sendMessage({ forget: streamSubId });
         log(`Unsubscribed from stream: ${streamSubId}`);
         showSuccess("Stream stopped.");
@@ -162,11 +160,21 @@ export const useSystemChecks = () => {
         }
     },
     'live-stream': async () => {
-        if (streamSubId) await stopStream();
+        if (streamSubId) {
+            try {
+                await api.sendMessage({ forget: streamSubId });
+                log(`Unsubscribed from previous stream: ${streamSubId}`);
+            } catch (e: any) {
+                log(`Could not unsubscribe from previous stream: ${e.message}`);
+            } finally {
+                setStreamSubId(null);
+                setIsStreaming(false);
+            }
+        }
         
         const gran = tfToGran[DEFAULT_TF];
         try {
-            const response = await api.sendMessage({ ticks_history: DEFAULT_SYMBOL, style: "candles", granularity: gran, subscribe: 1, end: "latest" });
+            const response = await api.sendMessage({ ticks_history: DEFAULT_SYMBOL, style: "candles", granularity: gran, subscribe: 1 });
             const subId = response.subscription.id;
             setStreamSubId(subId);
             setIsStreaming(true);
@@ -185,8 +193,13 @@ export const useSystemChecks = () => {
             });
 
         } catch (e: any) {
-            log(`Live stream failed: ${e.message}`);
-            updateCheck('live-stream', { status: 'fail', result: 'API call for stream subscription failed.' });
+            let resultMessage = e.code && e.message ? `${e.code}: ${e.message}` : (e.message || 'API call for stream subscription failed.');
+            if (resultMessage.toLowerCase().includes('end') || resultMessage.toLowerCase().includes('start')) {
+                resultMessage += ' (Hint: Subscribe must not include start/end).';
+            }
+            log(`Live stream failed: ${resultMessage}`);
+            updateCheck('live-stream', { status: 'fail', result: resultMessage });
+            setIsStreaming(false);
         }
     },
     'error-surfacing': async () => {
