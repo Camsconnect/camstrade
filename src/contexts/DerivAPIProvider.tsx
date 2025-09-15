@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode, useRef } from 'react';
 import { showLoading, showSuccess, showError, dismissToast } from '@/utils/toast';
 
 const APP_ID = "100958";
@@ -25,7 +25,6 @@ interface DerivAPIContextType {
   setSelectedTF: (tf: string) => void;
   testConnection: () => void;
   isLoading: boolean;
-  // Exposing for system checks
   sendMessage: (data: any) => Promise<any>;
   subscriptions: Map<string, (res: any) => void>;
 }
@@ -33,39 +32,44 @@ interface DerivAPIContextType {
 const DerivAPIContext = createContext<DerivAPIContextType | undefined>(undefined);
 
 export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [ws, setWs] = useState<WebSocket | null>(null);
-  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatusType>('reconnecting');
-  const [pendingRequests, setPendingRequests] = useState(new Map());
-  const [subscriptions, setSubscriptions] = useState(new Map());
-  let reqIdCounter = 1;
-
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatusType>('offline');
   const [symbols, setSymbols] = useState<Symbol[]>([]);
-  const [symbolsCache, setSymbolsCache] = useState<{ data: Symbol[], timestamp: number } | null>(null);
   const [candles, setCandles] = useState<Candle[]>([]);
   const [selectedSymbol, setSelectedSymbolState] = useState('R_25');
   const [selectedTF, setSelectedTFState] = useState('1m');
   const [liveSubId, setLiveSubId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [symbolsCache, setSymbolsCache] = useState<{ data: Symbol[], timestamp: number } | null>(null);
 
-  const sendMessage = useCallback((data: any) => {
-    return new Promise((resolve, reject) => {
-      if (ws?.readyState !== WebSocket.OPEN) {
-        return reject(new Error("WebSocket is not connected."));
-      }
-      const req_id = reqIdCounter++;
-      setPendingRequests(prev => new Map(prev).set(req_id, { resolve, reject }));
-      ws.send(JSON.stringify({ ...data, req_id }));
-    });
-  }, [ws, reqIdCounter]);
+  const wsRef = useRef<WebSocket | null>(null);
+  const connectionPromiseRef = useRef<Promise<void> | null>(null);
+  const reqIdCounter = useRef(1);
+  const pendingRequests = useRef(new Map());
+  const subscriptions = useRef(new Map<string, (res: any) => void>());
 
-  useEffect(() => {
-    const connect = () => {
-      const newWs = new WebSocket(WS_URL);
+  const connectWS = useCallback(() => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      return Promise.resolve();
+    }
+    if (connectionPromiseRef.current) {
+      return connectionPromiseRef.current;
+    }
+
+    connectionPromiseRef.current = new Promise((resolve, reject) => {
       setConnectionStatus('reconnecting');
+      const newWs = new WebSocket(WS_URL);
+
+      const timeout = setTimeout(() => {
+        newWs.close();
+        reject(new Error("Connection timed out."));
+      }, 5000);
 
       newWs.onopen = () => {
+        clearTimeout(timeout);
+        wsRef.current = newWs;
         setConnectionStatus('live');
-        listSymbols().then(() => loadData(selectedSymbol, selectedTF));
+        connectionPromiseRef.current = null;
+        resolve();
       };
 
       newWs.onmessage = (event) => {
@@ -73,45 +77,53 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
         const { req_id, msg_type, error, subscription } = response;
 
         if (subscription) {
-          const callback = subscriptions.get(subscription.id);
+          const callback = subscriptions.current.get(subscription.id);
           if (callback) callback(response);
           return;
         }
 
-        const request = pendingRequests.get(req_id);
+        const request = pendingRequests.current.get(req_id);
         if (request) {
           if (error) {
             request.reject(error);
           } else {
             request.resolve(response[msg_type]);
           }
-          setPendingRequests(prev => {
-            const newMap = new Map(prev);
-            newMap.delete(req_id);
-            return newMap;
-          });
+          pendingRequests.current.delete(req_id);
         }
       };
 
       newWs.onclose = () => {
+        clearTimeout(timeout);
+        wsRef.current = null;
         setConnectionStatus('offline');
-        setTimeout(connect, 5000); // Reconnect after 5 seconds
+        connectionPromiseRef.current = null;
       };
 
-      newWs.onerror = () => {
-        newWs.close();
+      newWs.onerror = (event) => {
+        clearTimeout(timeout);
+        console.error("WebSocket Error:", event);
+        const err = new Error("WebSocket connection error.");
+        showError(err.message);
+        reject(err);
       };
+    });
 
-      setWs(newWs);
-    };
-
-    connect();
-
-    return () => {
-      ws?.close();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return connectionPromiseRef.current;
   }, []);
+
+  const sendMessage = useCallback(async (data: any) => {
+    await connectWS();
+    if (wsRef.current?.readyState !== WebSocket.OPEN) {
+      throw new Error("WebSocket is not connected.");
+    }
+    const req_id = reqIdCounter.current++;
+    const promise = new Promise((resolve, reject) => {
+      pendingRequests.current.set(req_id, { resolve, reject });
+    });
+    wsRef.current.send(JSON.stringify({ ...data, req_id }));
+    return promise;
+  }, [connectWS]);
 
   const listSymbols = useCallback(async () => {
     const now = Date.now();
@@ -119,27 +131,22 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
       setSymbols(symbolsCache.data);
       return symbolsCache.data;
     }
-
     try {
       const response: any = await sendMessage({ active_symbols: "brief" });
-      const symbols = response.active_symbols
+      const symbolsData = response.active_symbols
         .map((s: any) => ({
-            symbol: s.symbol,
-            display_name: s.display_name,
-            pip: s.pip,
-            market: s.market,
-            submarket: s.submarket,
+            symbol: s.symbol, display_name: s.display_name, pip: s.pip,
+            market: s.market, submarket: s.submarket,
         }))
         .filter((s: any) => s.market === 'synthetic_index')
         .sort((a: any, b: any) => a.display_name.localeCompare(b.display_name))
         .map(({ symbol, display_name, pip }: Symbol) => ({ symbol, display_name, pip }));
-
-      setSymbols(symbols);
-      setSymbolsCache({ data: symbols, timestamp: now });
-      return symbols;
-    } catch (e) {
-      console.error("Failed to list symbols:", e);
-      showError("Could not fetch symbols.");
+      setSymbols(symbolsData);
+      setSymbolsCache({ data: symbolsData, timestamp: now });
+      return symbolsData;
+    } catch (e: any) {
+      showError(e.message || "Could not fetch symbols.");
+      throw e;
     }
   }, [sendMessage, symbolsCache]);
 
@@ -147,11 +154,7 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
     const to = Math.floor(Date.now() / 1000);
     const from = to - 500 * granularity;
     const response: any = await sendMessage({
-      ticks_history: symbol,
-      start: from,
-      end: to,
-      style: "candles",
-      granularity,
+      ticks_history: symbol, start: from, end: to, style: "candles", granularity,
     });
     return response.candles.map(({ epoch, open, high, low, close }: any) => ({
       time: epoch * 1000, open: +open, high: +high, low: +low, close: +close
@@ -160,57 +163,45 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   const subscribeCandles = useCallback(async (symbol: string, granularity: number) => {
     const response: any = await sendMessage({
-      ticks_history: symbol,
-      style: "candles",
-      granularity,
-      subscribe: 1,
+      ticks_history: symbol, style: "candles", granularity, subscribe: 1,
     });
     const subId = response.subscription.id;
-    setSubscriptions(prev => new Map(prev).set(subId, (res: any) => {
+    subscriptions.current.set(subId, (res: any) => {
       const candle = res.ohlc;
       const formatted = {
         time: candle.open_time * 1000, open: +candle.open, high: +candle.high, low: +candle.low, close: +candle.close
       };
-      setCandles(prevCandles => {
-        const lastCandle = prevCandles[prevCandles.length - 1];
-        if (lastCandle && lastCandle.time === formatted.time) {
-          const newCandles = [...prevCandles];
-          newCandles[prevCandles.length - 1] = formatted;
+      setCandles(prev => {
+        const last = prev[prev.length - 1];
+        if (last && last.time === formatted.time) {
+          const newCandles = [...prev];
+          newCandles[prev.length - 1] = formatted;
           return newCandles;
         }
-        return [...prevCandles, formatted];
+        return [...prev, formatted];
       });
-    }));
+    });
     return subId;
   }, [sendMessage]);
 
   const unsubscribe = useCallback(async (subId: string) => {
     await sendMessage({ forget: subId });
-    setSubscriptions(prev => {
-      const newMap = new Map(prev);
-      newMap.delete(subId);
-      return newMap;
-    });
+    subscriptions.current.delete(subId);
   }, [sendMessage]);
 
   const loadData = useCallback(async (symbol: string, tf: string) => {
-    if (connectionStatus !== 'live') return;
     setIsLoading(true);
     const toastId = showLoading(`Loading ${symbol} data...`);
-
     try {
       if (liveSubId) {
         await unsubscribe(liveSubId);
         setLiveSubId(null);
       }
-
       const gran = tfToGran[tf];
       const history = await getCandles(symbol, gran);
       setCandles(history);
-
       const newSubId = await subscribeCandles(symbol, gran);
       setLiveSubId(newSubId);
-
       showSuccess(`Streaming ${symbol} • ${tf}`);
     } catch (e: any) {
       showError(e.message || "Failed to load data.");
@@ -218,7 +209,18 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
       dismissToast(toastId);
       setIsLoading(false);
     }
-  }, [connectionStatus, liveSubId, unsubscribe, getCandles, subscribeCandles]);
+  }, [liveSubId, getCandles, subscribeCandles, unsubscribe]);
+
+  useEffect(() => {
+    connectWS()
+      .then(() => listSymbols())
+      .then(() => loadData(selectedSymbol, selectedTF))
+      .catch(err => console.error("Initial connection failed:", err.message));
+    return () => {
+      wsRef.current?.close();
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const setSelectedSymbol = (symbol: string) => {
     setSelectedSymbolState(symbol);
@@ -244,17 +246,9 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   return (
     <DerivAPIContext.Provider value={{
-      connectionStatus,
-      symbols,
-      candles,
-      selectedSymbol,
-      setSelectedSymbol,
-      selectedTF,
-      setSelectedTF,
-      testConnection,
-      isLoading,
-      sendMessage,
-      subscriptions,
+      connectionStatus, symbols, candles, selectedSymbol, setSelectedSymbol,
+      selectedTF, setSelectedTF, testConnection, isLoading, sendMessage,
+      subscriptions: subscriptions.current,
     }}>
       {children}
     </DerivAPIContext.Provider>
