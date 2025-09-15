@@ -1,8 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode, useRef } from 'react';
 import { showLoading, showSuccess, showError, dismissToast } from '@/utils/toast';
 
-const APP_ID = "100958";
-const WS_URL = `wss://ws.derivws.com/websockets/v3?app_id=${APP_ID}`;
+const WS_URL = "wss://ws.derivws.com/websockets/v3?app_id=100958";
 
 const tfToGran: { [key: string]: number } = {
   "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800,
