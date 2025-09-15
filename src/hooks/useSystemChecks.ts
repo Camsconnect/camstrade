@@ -97,12 +97,20 @@ export const useSystemChecks = () => {
       }
     },
     'websocket': async () => {
+      const timeoutPromise = new Promise((_, reject) => 
+        setTimeout(() => reject({ code: 'Timeout', message: 'Operation timed out after 10 seconds.' }), 10000)
+      );
+
       try {
-        const response = await api.sendMessage({ ping: 1 });
-        if (response.pong) {
-          updateCheck('websocket', { status: 'pass', result: 'WebSocket connection is active.' });
+        const response: any = await Promise.race([
+          api.sendMessage({ active_symbols: "brief" }),
+          timeoutPromise
+        ]);
+        
+        if (Array.isArray(response)) {
+          updateCheck('websocket', { status: 'pass', result: `Connected (${response.length} symbols)` });
         } else {
-          throw new Error('Invalid ping response.');
+          throw new Error('Invalid response format for active_symbols.');
         }
       } catch (e: any) {
         const errorMessage = e.code && e.message
