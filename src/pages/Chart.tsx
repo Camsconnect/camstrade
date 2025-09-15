@@ -1,7 +1,17 @@
+import CandlestickChart from "@/components/CandlestickChart";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useDerivAPI } from "@/contexts/DerivAPIProvider";
+
 const ChartPage = () => {
+  const { candles, isLoading } = useDerivAPI();
+
   return (
-    <div className="flex h-full items-center justify-center p-4">
-      <h1 className="text-2xl font-semibold">Chart Page</h1>
+    <div className="h-full w-full p-1">
+      {isLoading ? (
+        <Skeleton className="h-full w-full" />
+      ) : (
+        <CandlestickChart data={candles} />
+      )}
     </div>
   );
 };

@@ -11,27 +11,30 @@ import HistoryPage from "./pages/History";
 import ReplayPage from "./pages/Replay";
 import SettingsPage from "./pages/Settings";
 import NotFound from "./pages/NotFound";
+import { DerivAPIProvider } from "./contexts/DerivAPIProvider";
 
 const queryClient = new QueryClient();
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
-      <Toaster />
-      <Sonner />
-      <BrowserRouter>
-        <Routes>
-          <Route element={<Layout />}>
-            <Route path="/" element={<ChartPage />} />
-            <Route path="/trade" element={<TradePage />} />
-            <Route path="/positions" element={<PositionsPage />} />
-            <Route path="/history" element={<HistoryPage />} />
-            <Route path="/replay" element={<ReplayPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-          </Route>
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </BrowserRouter>
+      <DerivAPIProvider>
+        <Toaster />
+        <Sonner />
+        <BrowserRouter>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route path="/" element={<ChartPage />} />
+              <Route path="/trade" element={<TradePage />} />
+              <Route path="/positions" element={<PositionsPage />} />
+              <Route path="/history" element={<HistoryPage />} />
+              <Route path="/replay" element={<ReplayPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+            </Route>
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </BrowserRouter>
+      </DerivAPIProvider>
     </TooltipProvider>
   </QueryClientProvider>
 );
