@@ -216,12 +216,13 @@ export const useSystemChecks = () => {
     'error-surfacing': async () => {
         log('Simulating an API error...');
         try {
-            await api.sendMessage({ ticks_history: 'INVALID_SYMBOL' });
+            await api.sendMessage({ ticks_history: 'INVALID_SYMBOL', style: 'candles', granularity: 60, subscribe: 1 });
             updateCheck('error-surfacing', { status: 'fail', result: 'Simulated error was not caught.' });
         } catch (e: any) {
-            log(`Caught expected error: ${e.message}`);
-            showError(`Test Error: ${e.message}`);
-            updateCheck('error-surfacing', { status: 'pass', result: 'Simulated error was caught and surfaced.' });
+            const errorMessage = e.code && e.message ? `${e.code}: ${e.message}` : (e.message || 'An unknown error occurred.');
+            log(`Caught expected error: ${errorMessage}`);
+            showError(`Test Error: ${errorMessage}`);
+            updateCheck('error-surfacing', { status: 'pass', result: `Caught expected error: ${errorMessage}` });
         }
     },
   };
