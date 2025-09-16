@@ -28,6 +28,8 @@ export const useSystemChecks = () => {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamSubId, setStreamSubId] = useState<string | null>(null);
+  const [lastOutgoing, setLastOutgoing] = useState("");
+  const [lastWsError, setLastWsError] = useState("");
 
   const log = (message: string) => {
     const timestamp = new Date().toLocaleTimeString();
@@ -160,6 +162,9 @@ export const useSystemChecks = () => {
         }
     },
     'live-stream': async () => {
+        setLastOutgoing("");
+        setLastWsError("");
+
         if (streamSubId) {
             try {
                 await api.sendMessage({ forget: streamSubId });
@@ -174,7 +179,10 @@ export const useSystemChecks = () => {
         
         const gran = tfToGran[DEFAULT_TF];
         try {
-            const response = await api.sendMessage({ ticks_history: DEFAULT_SYMBOL, style: "candles", granularity: gran, subscribe: 1 });
+            const requestBody = { ticks_history: DEFAULT_SYMBOL, style: "candles", granularity: gran, subscribe: 1 };
+            setLastOutgoing(JSON.stringify(requestBody));
+            
+            const response = await api.sendMessage(requestBody);
             const subId = response.subscription.id;
             setStreamSubId(subId);
             setIsStreaming(true);
@@ -193,6 +201,9 @@ export const useSystemChecks = () => {
             });
 
         } catch (e: any) {
+            const errorMsg = (e.code || "Error") + ": " + (e.message || JSON.stringify(e));
+            setLastWsError(errorMsg);
+
             let resultMessage = e.code && e.message ? `${e.code}: ${e.message}` : (e.message || 'API call for stream subscription failed.');
             if (resultMessage.toLowerCase().includes('end') || resultMessage.toLowerCase().includes('start')) {
                 resultMessage += ' (Hint: Subscribe must not include start/end).';
@@ -224,5 +235,5 @@ export const useSystemChecks = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return { checks, logs, log, runCheck, runAllChecks, clearLogs: () => setLogs([]), isStreaming, stopStream };
+  return { checks, logs, log, runCheck, runAllChecks, clearLogs: () => setLogs([]), isStreaming, stopStream, lastOutgoing, lastWsError };
 };

@@ -7,7 +7,17 @@ import { HelpModal } from "@/components/SystemCheck/HelpModal";
 import { AlertCircle } from "lucide-react";
 
 const SystemCheckPage = () => {
-  const { checks, logs, runCheck, runAllChecks, clearLogs, isStreaming, stopStream } = useSystemChecks();
+  const { 
+    checks, 
+    logs, 
+    runCheck, 
+    runAllChecks, 
+    clearLogs, 
+    isStreaming, 
+    stopStream,
+    lastOutgoing,
+    lastWsError
+  } = useSystemChecks();
   const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
 
   return (
@@ -34,6 +44,8 @@ const SystemCheckPage = () => {
                   onRun={() => runCheck(check)}
                   isStreaming={isStreaming}
                   onStopStream={stopStream}
+                  lastOutgoing={check.id === 'live-stream' ? lastOutgoing : undefined}
+                  lastWsError={check.id === 'live-stream' ? lastWsError : undefined}
                 />
             ))}
         </div>

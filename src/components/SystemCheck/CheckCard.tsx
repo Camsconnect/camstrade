@@ -10,6 +10,8 @@ interface CheckCardProps {
   onRun: () => void;
   isStreaming?: boolean;
   onStopStream?: () => void;
+  lastOutgoing?: string;
+  lastWsError?: string;
 }
 
 const statusStyles: { [key in CheckStatus]: string } = {
@@ -20,7 +22,7 @@ const statusStyles: { [key in CheckStatus]: string } = {
   fail: "bg-red-500",
 };
 
-export const CheckCard: React.FC<CheckCardProps> = ({ check, onRun, isStreaming, onStopStream }) => {
+export const CheckCard: React.FC<CheckCardProps> = ({ check, onRun, isStreaming, onStopStream, lastOutgoing, lastWsError }) => {
   return (
     <Card>
       <CardHeader>
@@ -34,9 +36,19 @@ export const CheckCard: React.FC<CheckCardProps> = ({ check, onRun, isStreaming,
       </CardHeader>
       <CardContent>
         <div className="flex justify-between items-center">
-            <div className="text-sm text-muted-foreground space-y-1">
+            <div className="text-sm text-muted-foreground space-y-1 flex-1 pr-4">
                 <p>{check.result || 'Not run yet.'}</p>
-                {check.lastRun && <p className="text-xs">Last run: {check.lastRun}</p>}
+                {lastOutgoing && (
+                  <p className="text-xs font-mono break-all mt-2">
+                    <span className="font-semibold text-foreground">Sent:</span> {lastOutgoing}
+                  </p>
+                )}
+                {lastWsError && (
+                  <p className="text-xs font-mono text-red-500 break-all">
+                    <span className="font-semibold">Error:</span> {lastWsError}
+                  </p>
+                )}
+                {check.lastRun && <p className="text-xs mt-2">Last run: {check.lastRun}</p>}
             </div>
             <div className="flex gap-2">
               {check.id === 'live-stream' && isStreaming && onStopStream && (
