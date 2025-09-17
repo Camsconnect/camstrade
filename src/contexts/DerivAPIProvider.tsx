@@ -196,7 +196,6 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
         style: "candles",
         granularity: gran,
         subscribe: 1,
-        count: 500,
       });
 
       if (response.candles && Array.isArray(response.candles)) {
