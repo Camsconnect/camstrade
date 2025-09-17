@@ -133,7 +133,9 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
     const promise = new Promise((resolve, reject) => {
       pendingRequests.current.set(req_id, { resolve, reject });
     });
-    wsRef.current.send(JSON.stringify({ ...data, req_id }));
+    const message = { ...data, req_id };
+    console.log("Sending WS message:", JSON.stringify(message));
+    wsRef.current.send(JSON.stringify(message));
     return promise;
   }, [connectWS]);
 
