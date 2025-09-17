@@ -1,7 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode, useRef } from 'react';
 import { showLoading, showSuccess, showError, dismissToast } from '@/utils/toast';
 
-const WS_URL = "wss://ws.derivws.com/websockets/v3?app_id=100958";
+const APP_ID = import.meta.env.VITE_DERIV_APP_ID;
+const WS_URLS = [
+  `wss://ws.deriv.com/websockets/v3?app_id=${APP_ID}`,
+  `wss://ws.derivws.com/websockets/v3?app_id=${APP_ID}`
+];
 
 const tfToGran: { [key: string]: number } = {
   "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800,
@@ -58,67 +62,73 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
     }
 
     isConnecting.current = true;
-    connectionPromiseRef.current = new Promise((resolve, reject) => {
-      setConnectionStatus('reconnecting');
-      setWsLastError(null);
-      const newWs = new WebSocket(WS_URL);
+    connectionPromiseRef.current = new Promise(async (resolve, reject) => {
+      for (const url of WS_URLS) {
+        try {
+          console.log(`Attempting to connect to ${url}`);
+          await new Promise<void>((innerResolve, innerReject) => {
+            setConnectionStatus('reconnecting');
+            setWsLastError(null);
+            const newWs = new WebSocket(url);
 
-      const timeout = setTimeout(() => {
-        newWs.close();
-        const errorMsg = "Connection timed out.";
-        setWsLastError(errorMsg);
-        isConnecting.current = false;
-        reject(new Error(errorMsg));
-      }, 5000);
+            const timeout = setTimeout(() => {
+              newWs.close();
+              innerReject(new Error("Connection timed out."));
+            }, 5000);
 
-      newWs.onopen = () => {
-        clearTimeout(timeout);
-        wsRef.current = newWs;
-        setConnectionStatus('live');
-        setWsLastError(null);
-        isConnecting.current = false;
-        resolve();
-      };
+            newWs.onopen = () => {
+              clearTimeout(timeout);
+              wsRef.current = newWs;
+              setConnectionStatus('live');
+              setWsLastError(null);
 
-      newWs.onmessage = (event) => {
-        const response = JSON.parse(event.data);
-        const { req_id, error, subscription } = response;
+              newWs.onmessage = (event) => {
+                const response = JSON.parse(event.data);
+                const { req_id, error, subscription } = response;
+                if (subscription) {
+                  subscriptions.current.get(subscription.id)?.(response);
+                  return;
+                }
+                const request = pendingRequests.current.get(req_id);
+                if (request) {
+                  if (error) request.reject(error);
+                  else request.resolve(response);
+                  pendingRequests.current.delete(req_id);
+                }
+              };
 
-        if (subscription) {
-          const callback = subscriptions.current.get(subscription.id);
-          if (callback) callback(response);
-          return;
+              newWs.onclose = (event) => {
+                wsRef.current = null;
+                setConnectionStatus('offline');
+                if (event.code !== 1000) {
+                  setWsLastError(`Connection closed: ${event.code} - ${event.reason || 'No reason'}`);
+                }
+              };
+              
+              innerResolve();
+            };
+
+            newWs.onerror = () => {
+              clearTimeout(timeout);
+              innerReject(new Error("WebSocket connection error."));
+            };
+          });
+          // If we reach here, connection was successful
+          console.log(`Successfully connected to ${url}`);
+          isConnecting.current = false;
+          resolve();
+          return; // Exit the loop and promise executor
+        } catch (error: any) {
+          console.warn(`Failed to connect to ${url}:`, error.message);
         }
+      }
 
-        const request = pendingRequests.current.get(req_id);
-        if (request) {
-          if (error) {
-            request.reject(error);
-          } else {
-            request.resolve(response);
-          }
-          pendingRequests.current.delete(req_id);
-        }
-      };
-
-      newWs.onclose = (event) => {
-        clearTimeout(timeout);
-        wsRef.current = null;
-        setConnectionStatus('offline');
-        if (event.code !== 1000 && event.reason) {
-            const errorMsg = `Connection closed: ${event.code} - ${event.reason || 'No reason given'}`;
-            setWsLastError(errorMsg);
-        }
-        isConnecting.current = false;
-      };
-
-      newWs.onerror = () => {
-        clearTimeout(timeout);
-        const errorMsg = "WebSocket connection error. Check browser console for details.";
-        setWsLastError(errorMsg);
-        isConnecting.current = false;
-        reject(new Error(errorMsg));
-      };
+      // If loop finishes, all URLs failed
+      const finalErrorMsg = "All WebSocket connection attempts failed.";
+      setWsLastError(finalErrorMsg);
+      setConnectionStatus('offline');
+      isConnecting.current = false;
+      reject(new Error(finalErrorMsg));
     });
 
     return connectionPromiseRef.current;
@@ -184,7 +194,6 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
 
       const gran = tfToGran[tf];
 
-      // Single call to fetch history and subscribe
       const response: any = await sendMessage({
         ticks_history: symbol,
         style: "candles",
@@ -192,7 +201,6 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
         subscribe: 1,
       });
 
-      // The first response to a subscription contains the recent history
       if (response.candles && Array.isArray(response.candles)) {
         const history = response.candles.map(({ epoch, open, high, low, close }: any) => ({
           time: epoch * 1000, open: +open, high: +high, low: +low, close: +close
@@ -202,13 +210,11 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
         setCandles([]);
       }
 
-      // Set up the subscription for live updates
       const newSubId = response.subscription.id;
       setLiveSubId(newSubId);
 
       subscriptions.current.set(newSubId, (res: any) => {
         let candleData: Candle | null = null;
-        // Subsequent messages will be ohlc updates
         if (res.ohlc) {
           const candle = res.ohlc;
           candleData = {
@@ -267,6 +273,7 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
   const testConnection = async () => {
     const toastId = showLoading("Testing connection...");
     try {
+      await connectWS();
       const syms: any = await listSymbols();
       showSuccess(`Connected: ${syms.length} symbols found.`);
     } catch (e: any) {
