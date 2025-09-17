@@ -1,11 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode, useRef } from 'react';
 import { showLoading, showSuccess, showError, dismissToast } from '@/utils/toast';
-
-const APP_ID = import.meta.env.VITE_DERIV_APP_ID;
-const WS_URLS = [
-  `wss://ws.deriv.com/websockets/v3?app_id=${APP_ID}`,
-  `wss://ws.derivws.com/websockets/v3?app_id=${APP_ID}`
-];
+import { useDerivWS } from './DerivWSProvider';
 
 const tfToGran: { [key: string]: number } = {
   "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800,
@@ -20,7 +15,7 @@ type Candle = { time: number; open: number; high: number; low: number; close: nu
 
 interface DerivAPIContextType {
   connectionStatus: ConnectionStatusType;
-  wsLastError: string | null;
+  wsLastError: string | null; // Note: This will be less detailed now
   symbols: Symbol[];
   candles: Candle[];
   selectedSymbol: string;
@@ -36,6 +31,8 @@ interface DerivAPIContextType {
 const DerivAPIContext = createContext<DerivAPIContextType | undefined>(undefined);
 
 export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const { send, ready, lastMessage } = useDerivWS();
+
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatusType>('offline');
   const [wsLastError, setWsLastError] = useState<string | null>(null);
   const [symbols, setSymbols] = useState<Symbol[]>([]);
@@ -46,97 +43,38 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
   const [isLoading, setIsLoading] = useState(true);
   const [symbolsCache, setSymbolsCache] = useState<{ data: Symbol[], timestamp: number } | null>(null);
 
-  const wsRef = useRef<WebSocket | null>(null);
-  const connectionPromiseRef = useRef<Promise<void> | null>(null);
   const reqIdCounter = useRef(1);
   const pendingRequests = useRef(new Map());
   const subscriptions = useRef(new Map<string, (res: any) => void>());
-  const isConnecting = useRef(false);
 
-  const connectWS = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      return Promise.resolve();
+  useEffect(() => {
+    setConnectionStatus(ready ? 'live' : 'reconnecting');
+  }, [ready]);
+
+  useEffect(() => {
+    if (!lastMessage) return;
+
+    const { req_id, error, subscription } = lastMessage;
+
+    if (error) {
+      setWsLastError(`${error.code}: ${error.message}`);
     }
-    if (isConnecting.current) {
-      return connectionPromiseRef.current;
+
+    if (subscription) {
+      subscriptions.current.get(subscription.id)?.(lastMessage);
+      return;
     }
 
-    isConnecting.current = true;
-    connectionPromiseRef.current = new Promise(async (resolve, reject) => {
-      for (const url of WS_URLS) {
-        try {
-          console.log(`Attempting to connect to ${url}`);
-          await new Promise<void>((innerResolve, innerReject) => {
-            setConnectionStatus('reconnecting');
-            setWsLastError(null);
-            const newWs = new WebSocket(url);
-
-            const timeout = setTimeout(() => {
-              newWs.close();
-              innerReject(new Error("Connection timed out."));
-            }, 5000);
-
-            newWs.onopen = () => {
-              clearTimeout(timeout);
-              wsRef.current = newWs;
-              setConnectionStatus('live');
-              setWsLastError(null);
-
-              newWs.onmessage = (event) => {
-                const response = JSON.parse(event.data);
-                const { req_id, error, subscription } = response;
-                if (subscription) {
-                  subscriptions.current.get(subscription.id)?.(response);
-                  return;
-                }
-                const request = pendingRequests.current.get(req_id);
-                if (request) {
-                  if (error) request.reject(error);
-                  else request.resolve(response);
-                  pendingRequests.current.delete(req_id);
-                }
-              };
-
-              newWs.onclose = (event) => {
-                wsRef.current = null;
-                setConnectionStatus('offline');
-                if (event.code !== 1000) {
-                  setWsLastError(`Connection closed: ${event.code} - ${event.reason || 'No reason'}`);
-                }
-              };
-              
-              innerResolve();
-            };
-
-            newWs.onerror = () => {
-              clearTimeout(timeout);
-              innerReject(new Error("WebSocket connection error."));
-            };
-          });
-          // If we reach here, connection was successful
-          console.log(`Successfully connected to ${url}`);
-          isConnecting.current = false;
-          resolve();
-          return; // Exit the loop and promise executor
-        } catch (error: any) {
-          console.warn(`Failed to connect to ${url}:`, error.message);
-        }
-      }
-
-      // If loop finishes, all URLs failed
-      const finalErrorMsg = "All WebSocket connection attempts failed.";
-      setWsLastError(finalErrorMsg);
-      setConnectionStatus('offline');
-      isConnecting.current = false;
-      reject(new Error(finalErrorMsg));
-    });
-
-    return connectionPromiseRef.current;
-  }, []);
+    const request = pendingRequests.current.get(req_id);
+    if (request) {
+      if (error) request.reject(error);
+      else request.resolve(lastMessage);
+      pendingRequests.current.delete(req_id);
+    }
+  }, [lastMessage]);
 
   const sendMessage = useCallback(async (data: any) => {
-    await connectWS();
-    if (wsRef.current?.readyState !== WebSocket.OPEN) {
+    if (!ready) {
       throw new Error("WebSocket is not connected.");
     }
     const req_id = reqIdCounter.current++;
@@ -144,10 +82,9 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
       pendingRequests.current.set(req_id, { resolve, reject });
     });
     const message = { ...data, req_id };
-    console.log("Sending WS message:", JSON.stringify(message));
-    wsRef.current.send(JSON.stringify(message));
+    send(message);
     return promise;
-  }, [connectWS]);
+  }, [ready, send]);
 
   const listSymbols = useCallback(async () => {
     const now = Date.now();
@@ -176,11 +113,11 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
   }, [sendMessage, symbolsCache]);
 
   const unsubscribe = useCallback(async (subId: string) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
+    if (ready) {
       await sendMessage({ forget: subId });
       subscriptions.current.delete(subId);
     }
-  }, [sendMessage]);
+  }, [ready, sendMessage]);
 
   const loadData = useCallback(async (symbol: string, tf: string) => {
     setIsLoading(true);
@@ -246,34 +183,28 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
   }, [liveSubId, sendMessage, unsubscribe]);
 
   useEffect(() => {
-    connectWS()
-      .then(() => listSymbols())
-      .then(() => loadData(selectedSymbol, selectedTF))
-      .catch(err => console.error("Initial connection failed:", err.message));
-    
-    return () => {
-      if (liveSubId) {
-        unsubscribe(liveSubId);
-      }
-      wsRef.current?.close();
-    };
+    if (ready) {
+      listSymbols()
+        .then(() => loadData(selectedSymbol, selectedTF))
+        .catch(err => console.error("Initial data load failed:", err.message));
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [ready]); // Now this effect depends on the connection being ready
 
   const setSelectedSymbol = (symbol: string) => {
     setSelectedSymbolState(symbol);
-    loadData(symbol, selectedTF);
+    if (ready) loadData(symbol, selectedTF);
   };
 
   const setSelectedTF = (tf: string) => {
     setSelectedTFState(tf);
-    loadData(selectedSymbol, tf);
+    if (ready) loadData(selectedSymbol, tf);
   };
 
   const testConnection = async () => {
     const toastId = showLoading("Testing connection...");
     try {
-      await connectWS();
+      if (!ready) throw new Error("Not connected.");
       const syms: any = await listSymbols();
       showSuccess(`Connected: ${syms.length} symbols found.`);
     } catch (e: any) {

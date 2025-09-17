@@ -13,30 +13,33 @@ import SettingsPage from "./pages/Settings";
 import SystemCheckPage from "./pages/SystemCheck";
 import NotFound from "./pages/NotFound";
 import { DerivAPIProvider } from "./contexts/DerivAPIProvider";
+import { DerivWSProvider } from "./contexts/DerivWSProvider";
 
 const queryClient = new QueryClient();
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
-      <DerivAPIProvider>
-        <Toaster />
-        <Sonner />
-        <BrowserRouter>
-          <Routes>
-            <Route element={<Layout />}>
-              <Route path="/" element={<ChartPage />} />
-              <Route path="/trade" element={<TradePage />} />
-              <Route path="/positions" element={<PositionsPage />} />
-              <Route path="/history" element={<HistoryPage />} />
-              <Route path="/replay" element={<ReplayPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/system-check" element={<SystemCheckPage />} />
-            </Route>
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </BrowserRouter>
-      </DerivAPIProvider>
+      <DerivWSProvider>
+        <DerivAPIProvider>
+          <Toaster />
+          <Sonner />
+          <BrowserRouter>
+            <Routes>
+              <Route element={<Layout />}>
+                <Route path="/" element={<ChartPage />} />
+                <Route path="/trade" element={<TradePage />} />
+                <Route path="/positions" element={<PositionsPage />} />
+                <Route path="/history" element={<HistoryPage />} />
+                <Route path="/replay" element={<ReplayPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/system-check" element={<SystemCheckPage />} />
+              </Route>
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </BrowserRouter>
+        </DerivAPIProvider>
+      </DerivWSProvider>
     </TooltipProvider>
   </QueryClientProvider>
 );
