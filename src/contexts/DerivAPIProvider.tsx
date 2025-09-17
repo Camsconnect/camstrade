@@ -184,17 +184,17 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
 
       const gran = tfToGran[tf];
 
-      // 1. Fetch historical candles
-      const historyResponse: any = await sendMessage({
+      // Single call to fetch history and subscribe
+      const response: any = await sendMessage({
         ticks_history: symbol,
         style: "candles",
         granularity: gran,
-        count: 300,
-        end: "latest",
+        subscribe: 1,
       });
 
-      if (historyResponse.candles && Array.isArray(historyResponse.candles)) {
-        const history = historyResponse.candles.map(({ epoch, open, high, low, close }: any) => ({
+      // The first response to a subscription contains the recent history
+      if (response.candles && Array.isArray(response.candles)) {
+        const history = response.candles.map(({ epoch, open, high, low, close }: any) => ({
           time: epoch * 1000, open: +open, high: +high, low: +low, close: +close
         }));
         setCandles(history);
@@ -202,19 +202,13 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
         setCandles([]);
       }
 
-      // 2. Subscribe to live candles
-      const subResponse: any = await sendMessage({
-        ticks_history: symbol,
-        style: "candles",
-        granularity: gran,
-        subscribe: 1,
-      });
-
-      const newSubId = subResponse.subscription.id;
+      // Set up the subscription for live updates
+      const newSubId = response.subscription.id;
       setLiveSubId(newSubId);
 
       subscriptions.current.set(newSubId, (res: any) => {
         let candleData: Candle | null = null;
+        // Subsequent messages will be ohlc updates
         if (res.ohlc) {
           const candle = res.ohlc;
           candleData = {
