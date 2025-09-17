@@ -176,60 +176,6 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
     }
   }, [sendMessage, symbolsCache]);
 
-  const getCandles = useCallback(async (symbol: string, granularity: number) => {
-    const to = Math.floor(Date.now() / 1000);
-    const from = to - 500 * granularity;
-    const response: any = await sendMessage({
-      ticks_history: symbol, start: from, end: to, style: "candles", granularity,
-    });
-    return response.candles.map(({ epoch, open, high, low, close }: any) => ({
-      time: epoch * 1000, open: +open, high: +high, low: +low, close: +close
-    }));
-  }, [sendMessage]);
-
-  const subscribeCandles = useCallback(async (symbol: string, granularity: number) => {
-    const response: any = await sendMessage({
-      ticks_history: symbol, style: "candles", granularity, subscribe: 1
-    });
-    const subId = response.subscription.id;
-    subscriptions.current.set(subId, (res: any) => {
-      let candleData: Candle | null = null;
-
-      if (res.ohlc) {
-        const candle = res.ohlc;
-        candleData = {
-          time: candle.open_time * 1000,
-          open: +candle.open,
-          high: +candle.high,
-          low: +candle.low,
-          close: +candle.close
-        };
-      } else if (res.candles && Array.isArray(res.candles) && res.candles.length > 0) {
-        const c = res.candles[res.candles.length - 1];
-        candleData = {
-          time: c.epoch * 1000,
-          open: +c.open,
-          high: +c.high,
-          low: +c.low,
-          close: +c.close
-        };
-      }
-
-      if (candleData) {
-        setCandles(prev => {
-          const last = prev[prev.length - 1];
-          if (last && last.time === candleData.time) {
-            const newCandles = [...prev];
-            newCandles[prev.length - 1] = candleData;
-            return newCandles;
-          }
-          return [...prev, candleData];
-        });
-      }
-    });
-    return subId;
-  }, [sendMessage]);
-
   const unsubscribe = useCallback(async (subId: string) => {
     await sendMessage({ forget: subId });
     subscriptions.current.delete(subId);
@@ -243,11 +189,51 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
         await unsubscribe(liveSubId);
         setLiveSubId(null);
       }
+
       const gran = tfToGran[tf];
-      const history = await getCandles(symbol, gran);
-      setCandles(history);
-      const newSubId = await subscribeCandles(symbol, gran);
+      const response: any = await sendMessage({
+        ticks_history: symbol,
+        style: "candles",
+        granularity: gran,
+        subscribe: 1,
+        count: 500,
+      });
+
+      if (response.candles && Array.isArray(response.candles)) {
+        const history = response.candles.map(({ epoch, open, high, low, close }: any) => ({
+          time: epoch * 1000, open: +open, high: +high, low: +low, close: +close
+        }));
+        setCandles(history);
+      } else {
+        setCandles([]);
+      }
+
+      const newSubId = response.subscription.id;
       setLiveSubId(newSubId);
+
+      subscriptions.current.set(newSubId, (res: any) => {
+        let candleData: Candle | null = null;
+        if (res.ohlc) {
+          const candle = res.ohlc;
+          candleData = {
+            time: candle.open_time * 1000, open: +candle.open, high: +candle.high, low: +candle.low, close: +candle.close
+          };
+        }
+
+        if (candleData) {
+          setCandles(prev => {
+            if (prev.length === 0) return [candleData];
+            const last = prev[prev.length - 1];
+            if (last && last.time === candleData.time) {
+              const newCandles = [...prev];
+              newCandles[prev.length - 1] = candleData;
+              return newCandles;
+            }
+            return [...prev, candleData];
+          });
+        }
+      });
+
       showSuccess(`Streaming ${symbol} • ${tf}`);
     } catch (e: any) {
       showError(e.message || "Failed to load data.");
@@ -255,7 +241,7 @@ export const DerivAPIProvider: React.FC<{ children: ReactNode }> = ({ children }
       dismissToast(toastId);
       setIsLoading(false);
     }
-  }, [liveSubId, getCandles, subscribeCandles, unsubscribe]);
+  }, [liveSubId, sendMessage, unsubscribe]);
 
   useEffect(() => {
     connectWS()
